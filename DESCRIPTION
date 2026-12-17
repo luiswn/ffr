@@ -19,6 +19,7 @@ Config/testthat/edition: 3
 Imports: 
     fields,
     magrittr,
+    parallel,
     plotly,
     pracma,
     progress,

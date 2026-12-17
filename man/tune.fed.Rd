@@ -9,7 +9,8 @@ tune.fed(
   data,
   train.share = 0.6,
   gamma_grid = seq(1, 100, by = 1),
-  verbose = TRUE
+  verbose = TRUE,
+  cores = 1L
 )
 }
 \arguments{
@@ -24,6 +25,9 @@ Default is 0.6 (60\% of data for initial training).}
 \item{gamma_grid}{A numeric vector of candidate gamma values to evaluate. Default is 1 to 100 by 1.}
 
 \item{verbose}{Logical. If TRUE (default), show progress information during computation.}
+
+\item{cores}{A positive integer specifying the number of CPU cores used to process the expanding windows in parallel.
+Default is 1 (no parallelization). The results do not depend on the number of cores.}
 }
 \value{
 A list containing:
@@ -58,6 +62,9 @@ cross-validation with an expanding window approach:
 }
 \item Select the gamma value that minimizes MSE
 }
+
+Since many gamma values lead to the same estimated numbers of factors, the MSE is computed only once for each distinct
+vector K. The computations can be further accelerated by setting \code{cores} to a value larger than 1.
 }
 \examples{
 \dontrun{
@@ -81,41 +88,15 @@ fourier.basis <- function(evalgrid, nbasis) {
 }
 
 # Function to generate random bivariate beta coefficients
-rand.biv.beta <- function(Y.grid, X.grid, K, smoothness_penalty = 1, seed) {
-  Y.basis <- matrix(NA, length(Y.grid), K)
-  X.basis <- matrix(NA, length(X.grid), K)
-  for (k in 1:K) {
-    if (k == 1) {
-      Y.basis[, k] <- rep(1, length(Y.grid))
-      X.basis[, k] <- rep(1, length(X.grid))
-    } else {
-      if (k \%\% 2 == 0) {
-        Y.basis[, k] <- sqrt(2) * sin(2 * (k / 2) * pi * Y.grid)
-        X.basis[, k] <- sqrt(2) * sin(2 * (k / 2) * pi * X.grid)
-      } else {
-        Y.basis[, k] <- sqrt(2) * cos(2 * floor(k / 2) * pi * Y.grid)
-        X.basis[, k] <- sqrt(2) * cos(2 * floor(k / 2) * pi * X.grid)
-      }
-    }
-  }
-
+rand.biv.beta <- function(Y.grid, X.grid, K, sv = rep(1, K), seed){
+  if (length(sv) != K || any(sv <= 0)) stop("'sv' must hold K positive singular values")
+  Y.basis <- fourier.basis(Y.grid, K)
+  X.basis <- fourier.basis(X.grid, K)
   set.seed(seed)
-
-  weights <- exp(-seq(0, 2, length.out = K))
-
-  # Create coefficient matrix with rank K
-  A <- matrix(rnorm(K * K), K, K)
-
-  # Ensure coefficient matrix has exactly rank K through SVD
+  A   <- matrix(rnorm(K * K), K, K)                  # random orthogonal rotations
   svd_A <- svd(A)
-  A_rank_K <- svd_A$u \%*\% diag(weights) \%*\% t(svd_A$v)
-
-  # Apply smoothness penalty
-  A_smooth <- A_rank_K * smoothness_penalty
-
-  biv.func <- Y.basis \%*\% A_smooth \%*\% t(X.basis)
-
-  return(biv.func)
+  A_K <- svd_A$u \%*\% diag(sv, K) \%*\% t(svd_A$v)      # singular values = sv exactly
+  Y.basis \%*\% A_K \%*\% t(X.basis)
 }
 
 # Set up simulation parameters
@@ -152,7 +133,7 @@ u <- matrix(rnorm(n = T * 2 * K, 0, 1), T, 2 * K)
 u.func <- u \%*\% t(fourier.basis(Y.grid, 2 * K))
 
 # Generate response
-Y <- intercept + (X \%*\% beta / X.gridlength) + u.func
+Y <- intercept + (X \%*\% t(beta) / X.gridlength) + u.func
 
 # Find optimal gamma
 data <- list(Y = Y, X = X)

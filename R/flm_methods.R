@@ -152,7 +152,7 @@ summary.flm <- function(object, ...) {
 
   # Adjusted R-squared (adjusted for factors and scalar predictors)
   n_scalar <- sum(sapply(object$info$grid_info$X, function(x) x$type == "scalar"))
-  adj_R_squared <- mean(1 - (RSS / (object$info$n_obs - total_factors - n_scalar)) /
+  adj_R_squared <- mean(1 - (RSS / (object$info$n_obs - total_factors - n_scalar - 1)) /
     (TSS / (object$info$n_obs - 1)))
 
   # Calculate root mean square error
@@ -255,7 +255,7 @@ print.summary.flm <- function(x, ...) {
   cat("For functional predictors:\n")
   cat("  plot(summary(model), predictor = 'predictor_name', which = 'beta', conf.region = TRUE)  # Plot heatmap coefficient\n")
   cat("  plot(summary(model), predictor = 'predictor_name', which = 'beta_3D', conf.region = TRUE)  # Plot 3D coefficient\n")
-  cat("  plot(summary(model), predictor = 'predictor_name', which = 't')     # Plot t-values\n")
+  cat("  plot(summary(model), predictor = 'predictor_name', which = 'z')     # Plot z-statistics\n")
   cat("  plot(summary(model), predictor = 'predictor_name', which = 'p')     # Plot p-values\n")
   cat("\nFor scalar predictors:\n")
   cat("  plot(summary(model), predictor = 'predictor_name', which = 'beta')  # Plot coefficient function\n")

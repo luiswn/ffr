@@ -6,6 +6,9 @@
 #' @param object An object of class "flm", typically the result of a call to \code{\link{flm}}.
 #' @param newdata A list containing the predictors for which to generate predictions. Must contain
 #'        all predictors used in the original model with the same format and grid dimensions.
+#'        As in \code{\link{flm}}, scalar predictors can be supplied as vectors, single-column matrices, or
+#'        lists of the form \code{list(type = "scalar", data = w)}, and functional predictors as matrices or
+#'        lists of the form \code{list(type = "functional", data = X)}.
 #' @param ... Additional arguments passed to model prediction functions.
 #'
 #' @details
@@ -56,6 +59,7 @@ predict.flm <- function(object, newdata, ...) {
   if (!is.list(newdata)) {
     stop("'newdata' must be a list containing observations")
   }
+  newdata <- unwrap_functional(newdata)
 
   # Extract predictor names from model
   predictor_vars <- names(object$info$grid_info$X)
@@ -69,6 +73,11 @@ predict.flm <- function(object, newdata, ...) {
   # Separate scalar and functional predictors
   scalar_vars <- names(which(sapply(object$info$grid_info$X, function(x) x$type == "scalar")))
   functional_vars <- setdiff(predictor_vars, scalar_vars)
+
+  # Scalar predictors may be supplied as list(type = "scalar", data = ...), as in flm()
+  newdata[scalar_vars] <- lapply(newdata[scalar_vars], function(x) {
+    if (is.list(x) && !is.null(x$data)) x$data else x
+  })
 
   # Get number of new observations from functional predictors
   if (length(functional_vars) > 0) {

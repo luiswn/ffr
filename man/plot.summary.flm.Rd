@@ -7,7 +7,7 @@
 \method{plot}{summary.flm}(
   x,
   predictor = NULL,
-  which = c("beta", "t", "p", "beta_3D", "R2"),
+  which = c("beta", "z", "p", "beta_3D", "R2"),
   conf.region = FALSE,
   ...
 )
@@ -21,7 +21,7 @@ intercept function. Not required when \code{which = "R2"}.}
 \item{which}{Character string specifying the type of plot to create. Options are:
 \itemize{
 \item{\code{"beta"}}{Coefficient surface (default)}
-\item{\code{"t"}}{t-values surface}
+\item{\code{"z"}}{z-statistics surface}
 \item{\code{"p"}}{p-values surface with significance contours}
 \item{\code{"beta_3D"}}{3D visualization of coefficient surface (requires plotly)}
 \item{\code{"R2"}}{Functional R-squared across the response grid}
@@ -38,7 +38,7 @@ returns the plot invisibly (called for creating a plot).
 }
 \description{
 Creates visualizations of functional linear model components including coefficient surfaces,
-t-values, p-values, and R-squared goodness-of-fit measure.
+z-statistics, p-values, and R-squared goodness-of-fit measure.
 }
 \details{
 This function provides a variety of visualization options for interpreting functional linear models:
@@ -54,12 +54,13 @@ For intercept: Creates a line plot of the intercept function.
 Creates an interactive 3D surface plot of the coefficient (requires plotly package).
 Only available for functional predictors.
 }
-\item{\strong{t-value plots} (\code{which = "t"})}{
-Visualizes the pointwise t-statistic values across the grid of the coefficient surface.
+\item{\strong{z-statistic plots} (\code{which = "z"})}{
+Visualizes the pointwise z-statistics across the grid of the coefficient surface.
 Only available for functional predictors.
 }
 \item{\strong{p-value plots} (\code{which = "p"})}{
-Displays pointwise p-values with contour lines at significance levels 0.01, 0.05, and 0.1.
+Displays pointwise two-sided p-values, based on the standard normal limiting distribution of the
+z-statistics, with contour lines at significance levels 0.01, 0.05, and 0.1.
 Only available for functional predictors.
 }
 \item{\strong{R-squared plot} (\code{which = "R2"})}{
@@ -103,7 +104,7 @@ plot(model_summary, predictor = "X", which = "beta", conf.region = TRUE)
 plot(model_summary, predictor = "X", which = "beta_3D")
 
 # Plot statistical significance
-plot(model_summary, predictor = "X", which = "t") # t-values
+plot(model_summary, predictor = "X", which = "z") # z-statistics
 plot(model_summary, predictor = "X", which = "p") # p-values
 
 # Plot coefficient function for a scalar predictor

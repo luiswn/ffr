@@ -21,7 +21,7 @@ difference approach with \code{\link{fed}} function
 \item \strong{Parameter Tuning:} Optimize model hyperparameter with cross-validation using \code{\link{tune.fed}}
 \item \strong{Prediction:} Generate forecasts on new data with \code{\link{predict.flm}}
 \item \strong{Visualization:} Examine model components through specialized plotting methods,
-including coefficient surfaces, t-values, and confidence regions
+including coefficient surfaces, z-statistics, p-values, and confidence regions
 \item \strong{Data Preprocessing:} Transform sparsely or irregularly sampled functional data to a consistent
 grid with \code{\link{fpreprocess}}
 }

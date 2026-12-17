@@ -4,7 +4,16 @@
 \alias{flm}
 \title{Fitting fully functional linear models}
 \usage{
-flm(formula, data, K, conf.level = 0.95, inference = TRUE)
+flm(
+  formula,
+  data,
+  K,
+  conf.level = 0.95,
+  inference = TRUE,
+  hac.lag = NULL,
+  ...,
+  .ed_cache = NULL
+)
 }
 \arguments{
 \item{formula}{an object of class \code{\link[stats]{formula}} which is a symbolic description of the model to be fitted.
@@ -17,7 +26,8 @@ a regression on all other variables in \code{data} besides \code{response}.}
 either a functional or a scalar variable. Functional variables are matrices with the number of sample observations T equal the
 number of rows and the number of functional observations on an equidistant grid equal the number of columns. Scalar variables
 are vectors of length equal to the number of sample observations T, or matrices of column length 1. Additionally, one
-can define the \code{type} of each object within the list as either \code{functional} or \code{scalar} for improved reproducibility. While
+can define the \code{type} of each object within the list as either \code{functional} or \code{scalar} for improved reproducibility,
+i.e. \code{list(type = "functional", data = X)} or \code{list(type = "scalar", data = w)}. While
 the number of sample observations must be the same for all objects, the number of functional observations might differ from
 functional variable to functional variable.}
 
@@ -33,6 +43,16 @@ all bivariate function coefficients. Default is 0.95 (95\% confidence).}
 \item{inference}{logical. If \code{FALSE}, only the point estimates of all regression objects are computed which speeds up the runtime
 significantly. This might be useful in combination with \code{\link{predict.flm}} for large forecasting loops. Default is \code{TRUE}. Note that
 \code{inference = FALSE} leads to limited functionality of \code{\link{plot.summary.flm}}.}
+
+\item{hac.lag}{truncation lag of the Bartlett kernel used in the heteroskedasticity and autocorrelation consistent (HAC)
+covariance estimator. Either \code{NULL} (default), in which case \code{floor(log(T))} is used with T being the number of
+sample observations, or a single non-negative integer. A value of 0 accounts for heteroskedasticity only. Values larger
+than T - 1 are set to T - 1. Only relevant if \code{inference = TRUE}.}
+
+\item{...}{currently not used.}
+
+\item{.ed_cache}{for internal use by \code{\link{tune.fed}} only: an optional named list of precomputed eigendecompositions,
+one per functional regressor. Should be left at its default \code{NULL}.}
 }
 \value{
 An object of class "flm" containing:
@@ -43,11 +63,12 @@ An object of class "flm" containing:
 \item{grid_info}{Grid information for the response and predictors}
 }
 }
-\item{coefficients}{List with three components:
+\item{coefficients}{List with four components:
 \itemize{
 \item{beta}{Functional coefficient surfaces for each predictor}
+\item{intercept}{Functional intercept coefficient}
+\item{scalar}{Univariate functional coefficients for the scalar predictors}
 \item{B}{Matrix of coefficients from finite regression representation}
-\item{scalar}{Univariate functional coefficients for the intercept and scalar predictors}
 }
 }
 \item{residuals}{List containing:
@@ -64,10 +85,11 @@ An object of class "flm" containing:
 }
 \item{inference}{When \code{inference=TRUE}, a list containing:
 \itemize{
-\item{covariance}{Bivariate covariance functions}
-\item{t_values}{t-values for coefficient surfaces}
+\item{covariance}{Pointwise asymptotic (HAC) variances of the coefficient surfaces}
+\item{z_values}{z-statistics for coefficient surfaces}
 \item{conf_bands}{Confidence regions for coefficient surfaces}
 \item{conf_level}{The specified confidence level}
+\item{hac_lag}{The Bartlett truncation lag used in the covariance estimation}
 }
 }
 }
@@ -80,6 +102,12 @@ inference in function-on-function linear regressions.
 The function implements the functional factor regression approach for statistical inference in function-on-function linear models,
 introduced by Otto & Winter (2025). It handles both functional and scalar predictors and provides confidence regions when \code{inference = TRUE}.
 Consult the original paper for details about the method.
+
+Inference is based on the pointwise asymptotic normality of the estimated coefficient surfaces. The asymptotic covariance
+function takes the estimation error of the factors and loadings into account and is estimated by a HAC estimator with
+Bartlett weights \eqn{1 - h/(L + 1)} for the lags \eqn{h = 1, \ldots, L}, where \eqn{L} is set by \code{hac.lag}. The reported z-statistics are
+asymptotically standard normal under the null hypothesis that the coefficient surface is zero at the respective grid point.
+Confidence regions are pointwise and use standard normal quantiles.
 
 Formula specification examples:
 \itemize{
@@ -122,41 +150,15 @@ fourier.basis <- function(evalgrid, nbasis) {
 }
 
 # Function to generate random bivariate beta coefficients
-rand.biv.beta <- function(Y.grid, X.grid, K, smoothness_penalty = 1, seed) {
-  Y.basis <- matrix(NA, length(Y.grid), K)
-  X.basis <- matrix(NA, length(X.grid), K)
-  for (k in 1:K) {
-    if (k == 1) {
-      Y.basis[, k] <- rep(1, length(Y.grid))
-      X.basis[, k] <- rep(1, length(X.grid))
-    } else {
-      if (k \%\% 2 == 0) {
-        Y.basis[, k] <- sqrt(2) * sin(2 * (k / 2) * pi * Y.grid)
-        X.basis[, k] <- sqrt(2) * sin(2 * (k / 2) * pi * X.grid)
-      } else {
-        Y.basis[, k] <- sqrt(2) * cos(2 * floor(k / 2) * pi * Y.grid)
-        X.basis[, k] <- sqrt(2) * cos(2 * floor(k / 2) * pi * X.grid)
-      }
-    }
-  }
-
+rand.biv.beta <- function(Y.grid, X.grid, K, sv = rep(1, K), seed){
+  if (length(sv) != K || any(sv <= 0)) stop("'sv' must hold K positive singular values")
+  Y.basis <- fourier.basis(Y.grid, K)
+  X.basis <- fourier.basis(X.grid, K)
   set.seed(seed)
-
-  weights <- exp(-seq(0, 2, length.out = K))
-
-  # Create coefficient matrix with rank K
-  A <- matrix(rnorm(K * K), K, K)
-
-  # Ensure coefficient matrix has exactly rank K through SVD
+  A   <- matrix(rnorm(K * K), K, K)                  # random orthogonal rotations
   svd_A <- svd(A)
-  A_rank_K <- svd_A$u \%*\% diag(weights) \%*\% t(svd_A$v)
-
-  # Apply smoothness penalty
-  A_smooth <- A_rank_K * smoothness_penalty
-
-  biv.func <- Y.basis \%*\% A_smooth \%*\% t(X.basis)
-
-  return(biv.func)
+  A_K <- svd_A$u \%*\% diag(sv, K) \%*\% t(svd_A$v)      # singular values = sv exactly
+  Y.basis \%*\% A_K \%*\% t(X.basis)
 }
 
 # Set up simulation parameters
@@ -197,7 +199,7 @@ u <- matrix(rnorm(n = T * 2 * K, 0, 1), T, 2 * K)
 u.func <- u \%*\% t(fourier.basis(Y.grid, 2 * K))
 
 # Generate response
-Y <- intercept + (w \%*\% t(alpha)) + (X \%*\% beta / X.gridlength) + u.func
+Y <- intercept + (w \%*\% t(alpha)) + (X \%*\% t(beta) / X.gridlength) + u.func
 
 # Fit functional factor regression model
 data <- list(Y = Y, X = X, w = list(type = "scalar", data = w))
@@ -205,7 +207,7 @@ ffr_model <- flm(Y ~ X + w, data = data, K = c(3), conf.level = 0.99, inference 
 
 # Examine model results
 summary(ffr_model)
-plot(summary(ffr_model))
+plot(summary(ffr_model), predictor = "X", which = "beta")
 
 # Make predictions
 pred <- predict(ffr_model, newdata = data)

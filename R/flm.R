@@ -14,7 +14,8 @@
 #'        either a functional or a scalar variable. Functional variables are matrices with the number of sample observations T equal the
 #'        number of rows and the number of functional observations on an equidistant grid equal the number of columns. Scalar variables
 #'        are vectors of length equal to the number of sample observations T, or matrices of column length 1. Additionally, one
-#'        can define the \code{type} of each object within the list as either \code{functional} or \code{scalar} for improved reproducibility. While
+#'        can define the \code{type} of each object within the list as either \code{functional} or \code{scalar} for improved reproducibility,
+#'        i.e. \code{list(type = "functional", data = X)} or \code{list(type = "scalar", data = w)}. While
 #'        the number of sample observations must be the same for all objects, the number of functional observations might differ from
 #'        functional variable to functional variable.
 #' @param K a vector of positive integers specifying the number of factors for each functional regressor.
@@ -27,11 +28,24 @@
 #' @param inference logical. If \code{FALSE}, only the point estimates of all regression objects are computed which speeds up the runtime
 #'        significantly. This might be useful in combination with \code{\link{predict.flm}} for large forecasting loops. Default is \code{TRUE}. Note that
 #'        \code{inference = FALSE} leads to limited functionality of \code{\link{plot.summary.flm}}.
+#' @param hac.lag truncation lag of the Bartlett kernel used in the heteroskedasticity and autocorrelation consistent (HAC)
+#'        covariance estimator. Either \code{NULL} (default), in which case \code{floor(log(T))} is used with T being the number of
+#'        sample observations, or a single non-negative integer. A value of 0 accounts for heteroskedasticity only. Values larger
+#'        than T - 1 are set to T - 1. Only relevant if \code{inference = TRUE}.
+#' @param ... currently not used.
+#' @param .ed_cache for internal use by \code{\link{tune.fed}} only: an optional named list of precomputed eigendecompositions,
+#'        one per functional regressor. Should be left at its default \code{NULL}.
 #'
 #' @details
 #' The function implements the functional factor regression approach for statistical inference in function-on-function linear models,
 #' introduced by Otto & Winter (2025). It handles both functional and scalar predictors and provides confidence regions when \code{inference = TRUE}.
 #' Consult the original paper for details about the method.
+#'
+#' Inference is based on the pointwise asymptotic normality of the estimated coefficient surfaces. The asymptotic covariance
+#' function takes the estimation error of the factors and loadings into account and is estimated by a HAC estimator with
+#' Bartlett weights \eqn{1 - h/(L + 1)} for the lags \eqn{h = 1, \ldots, L}, where \eqn{L} is set by \code{hac.lag}. The reported z-statistics are
+#' asymptotically standard normal under the null hypothesis that the coefficient surface is zero at the respective grid point.
+#' Confidence regions are pointwise and use standard normal quantiles.
 #'
 #' Formula specification examples:
 #' \itemize{
@@ -49,7 +63,7 @@
 #'       \item{grid_info}{Grid information for the response and predictors}
 #'     }
 #'   }
-#'   \item{coefficients}{List with three components:
+#'   \item{coefficients}{List with four components:
 #'     \itemize{
 #'       \item{beta}{Functional coefficient surfaces for each predictor}
 #'       \item{intercept}{Functional intercept coefficient}
@@ -71,10 +85,11 @@
 #'   }
 #'   \item{inference}{When \code{inference=TRUE}, a list containing:
 #'     \itemize{
-#'       \item{covariance}{Bivariate covariance functions}
-#'       \item{t_values}{t-values for coefficient surfaces}
+#'       \item{covariance}{Pointwise asymptotic (HAC) variances of the coefficient surfaces}
+#'       \item{z_values}{z-statistics for coefficient surfaces}
 #'       \item{conf_bands}{Confidence regions for coefficient surfaces}
 #'       \item{conf_level}{The specified confidence level}
+#'       \item{hac_lag}{The Bartlett truncation lag used in the covariance estimation}
 #'     }
 #'   }
 #'
@@ -109,41 +124,15 @@
 #' }
 #'
 #' # Function to generate random bivariate beta coefficients
-#' rand.biv.beta <- function(Y.grid, X.grid, K, smoothness_penalty = 1, seed) {
-#'   Y.basis <- matrix(NA, length(Y.grid), K)
-#'   X.basis <- matrix(NA, length(X.grid), K)
-#'   for (k in 1:K) {
-#'     if (k == 1) {
-#'       Y.basis[, k] <- rep(1, length(Y.grid))
-#'       X.basis[, k] <- rep(1, length(X.grid))
-#'     } else {
-#'       if (k %% 2 == 0) {
-#'         Y.basis[, k] <- sqrt(2) * sin(2 * (k / 2) * pi * Y.grid)
-#'         X.basis[, k] <- sqrt(2) * sin(2 * (k / 2) * pi * X.grid)
-#'       } else {
-#'         Y.basis[, k] <- sqrt(2) * cos(2 * floor(k / 2) * pi * Y.grid)
-#'         X.basis[, k] <- sqrt(2) * cos(2 * floor(k / 2) * pi * X.grid)
-#'       }
-#'     }
-#'   }
-#'
+#' rand.biv.beta <- function(Y.grid, X.grid, K, sv = rep(1, K), seed){
+#'   if (length(sv) != K || any(sv <= 0)) stop("'sv' must hold K positive singular values")
+#'   Y.basis <- fourier.basis(Y.grid, K)
+#'   X.basis <- fourier.basis(X.grid, K)
 #'   set.seed(seed)
-#'
-#'   weights <- exp(-seq(0, 2, length.out = K))
-#'
-#'   # Create coefficient matrix with rank K
-#'   A <- matrix(rnorm(K * K), K, K)
-#'
-#'   # Ensure coefficient matrix has exactly rank K through SVD
+#'   A   <- matrix(rnorm(K * K), K, K)                  # random orthogonal rotations
 #'   svd_A <- svd(A)
-#'   A_rank_K <- svd_A$u %*% diag(weights) %*% t(svd_A$v)
-#'
-#'   # Apply smoothness penalty
-#'   A_smooth <- A_rank_K * smoothness_penalty
-#'
-#'   biv.func <- Y.basis %*% A_smooth %*% t(X.basis)
-#'
-#'   return(biv.func)
+#'   A_K <- svd_A$u %*% diag(sv, K) %*% t(svd_A$v)      # singular values = sv exactly
+#'   Y.basis %*% A_K %*% t(X.basis)
 #' }
 #'
 #' # Set up simulation parameters
@@ -184,7 +173,7 @@
 #' u.func <- u %*% t(fourier.basis(Y.grid, 2 * K))
 #'
 #' # Generate response
-#' Y <- intercept + (w %*% t(alpha)) + (X %*% beta / X.gridlength) + u.func
+#' Y <- intercept + (w %*% t(alpha)) + (X %*% t(beta) / X.gridlength) + u.func
 #'
 #' # Fit functional factor regression model
 #' data <- list(Y = Y, X = X, w = list(type = "scalar", data = w))
@@ -192,7 +181,7 @@
 #'
 #' # Examine model results
 #' summary(ffr_model)
-#' plot(summary(ffr_model))
+#' plot(summary(ffr_model), predictor = "X", which = "beta")
 #'
 #' # Make predictions
 #' pred <- predict(ffr_model, newdata = data)
@@ -212,7 +201,8 @@
 #' @importFrom pracma repmat
 #' @keywords models regression functional inference
 #' @export
-flm <- function(formula, data, K, conf.level = 0.95, inference = TRUE) {
+flm <- function(formula, data, K, conf.level = 0.95, inference = TRUE, hac.lag = NULL, ...,
+                .ed_cache = NULL) {
   # Validate basic inputs
   if (!inherits(formula, "formula")) {
     stop("'formula' must be a formula object")
@@ -220,6 +210,7 @@ flm <- function(formula, data, K, conf.level = 0.95, inference = TRUE) {
   if (!is.list(data)) {
     stop("'data' must be a list containing observations")
   }
+  data <- unwrap_functional(data)
 
   # Extract variable names from formula
   vars <- all.vars(formula)
@@ -338,7 +329,7 @@ flm <- function(formula, data, K, conf.level = 0.95, inference = TRUE) {
   }
 
   # Function to process each functional regressor
-  process_regressor <- function(X_mat, K) {
+  process_regressor <- function(X_mat, K, var) {
     # Compute grid-related quantities
     X_gridlength <- ncol(X_mat)
     X_grid_orig <- suppressWarnings(as.numeric(colnames(X_mat)))
@@ -349,13 +340,8 @@ flm <- function(formula, data, K, conf.level = 0.95, inference = TRUE) {
     X_grid <- seq(X_range[1], X_range[2], length.out = X_gridlength)
     X_bar <- colMeans(X_mat)
 
-    # Compute covariance and eigendecomposition
-    C_hat <- t(X_mat - pracma::repmat(X_bar, T, 1)) %*%
-      (Y - pracma::repmat(Y_bar, T, 1)) / T
-    D_hat <- C_hat %*% t(C_hat) / Y_gridlength
-
-    # Eigendecomposition
-    eigendecomp <- eigen(D_hat)
+    # Covariance and eigendecomposition (reuse a cached one if supplied)
+    eigendecomp <- if (!is.null(.ed_cache[[var]])) .ed_cache[[var]] else ed_decomp(X_mat, Y)
     psi_hat <- as.matrix(eigendecomp$vectors[, 1:K])
     lambda_hat <- eigendecomp$values[1:K]
 
@@ -387,8 +373,9 @@ flm <- function(formula, data, K, conf.level = 0.95, inference = TRUE) {
 
   # Process functional predictors
   processed_X <- mapply(process_regressor,
-    X = X_functional,
+    X_mat = X_functional,
     K = K[functional_vars],
+    var = functional_vars,
     SIMPLIFY = FALSE
   )
 
@@ -439,118 +426,94 @@ flm <- function(formula, data, K, conf.level = 0.95, inference = TRUE) {
   }
 
   # Only compute inference-related quantities if inference = TRUE
-  inference_results <- if (inference) {
-    # Compute covariance-related quantities
+  inference_results <- if(inference) {
+    # ------------------------------------------------------------------
+    # Covariance estimation following Theorem 4.3:
+    #   xi_jt(r,s) =  ([Q^-1]_j z_t u_t(r))' Psi_j(s)        (LS part)
+    #              +  eps_jt(s) h_jt' B_j(r)                (estimated loadings)
+    #              -  Psi_j(s)' [Q^-1]_j D_t(r)             (generated regressors)
+    #   D_t(r) = sum_k A_kt h_kt' B_k(r),  A_kt = int m_k(q) eps_kt(q) dq,
+    #   m_k(q) = T^-1 sum_tau z_tau eps_k,tau(q)
+    #   Omega_j(v,v) = Gamma_0(v,v) + sum_{h=1}^{L_T} (1 - h/(L_T+1)) 2 Gamma_h(v,v)
+    # Only the diagonal v = w is computed (all that pointwise SEs require);
+    # see bartlett_lrv_diag() for the closed-form evaluation.
+    # ------------------------------------------------------------------
     Q_hat <- t(z_hat) %*% z_hat / T
     Q_hat_inv <- solve(Q_hat)
-    z_bar <- as.matrix(colMeans(z_hat))
 
-    # Process each regressor's covariance components
-    process_covariance_components <- function(j, F_hat_j, Psi_hat_j, Lambda_hat_j, epsilon_hat_j) {
-      zF_bar_j <- t(z_hat) %*% F_hat_j / T
-      gamma_hat_j <- t(F_hat_j) %*% (Y - pracma::repmat(Y_bar, T, 1)) / T
-      Fy_bar_j <- t(F_hat_j) %*% t(gamma_hat_j %*% t(Y - pracma::repmat(Y_bar, T, 1)) / Y_gridlength) / T
+    # Bartlett truncation lag (default L_T = floor(log T), as in the paper)
+    L_T <- if (is.null(hac.lag)) floor(log(T)) else as.integer(hac.lag)
+    if (length(L_T) != 1 || is.na(L_T) || L_T < 0) {
+      stop("'hac.lag' must be NULL or a single non-negative integer")
+    }
+    L_T <- min(L_T, T - 1)
 
-      list(
-        zF_bar = zF_bar_j,
-        gamma_hat = gamma_hat_j,
-        Fy_bar = Fy_bar_j
-      )
+    Yc <- Y - pracma::repmat(Y_bar, T, 1)                            # T x n_r
+
+    # Quantities for every functional regressor k (independent of j)
+    J_fun <- length(functional_vars)
+    gamma_hat <- vector("list", J_fun)  # K_k x n_r,  gamma_lk(r)
+    H  <- vector("list", J_fun)         # T x K_k,    row t = h_kt'
+    HB <- vector("list", J_fun)         # T x n_r,    row t = h_kt' B_k(r)
+    A  <- vector("list", J_fun)         # T x M,      row t = A_kt'
+    for (k in seq_len(J_fun)) {
+      rows_k <- get_subset(k, K)
+      gamma_hat[[k]] <- t(F_hat[[k]]) %*% Yc / T
+      y_k <- Yc %*% t(gamma_hat[[k]]) / Y_gridlength                # y_lkt = <Y_t - Ybar, gamma_lk>
+      H[[k]]  <- sweep(y_k, 2, Lambda_hat[[k]], "/")
+      HB[[k]] <- H[[k]] %*% B_hat[rows_k, , drop = FALSE]
+      m_k <- t(z_hat) %*% epsilon_hat[[k]] / T                       # M x n_s,k
+      A[[k]] <- epsilon_hat[[k]] %*% t(m_k) / ncol(epsilon_hat[[k]]) # int m_k(q) eps_kt(q) dq
     }
 
-    # Apply covariance processing to all regressors
-    cov_components <- mapply(process_covariance_components,
-      j = seq_along(functional_vars),
-      F_hat_j = F_hat,
-      Psi_hat_j = Psi_hat,
-      Lambda_hat_j = Lambda_hat,
-      epsilon_hat_j = epsilon_hat,
-      SIMPLIFY = FALSE
-    )
-
-    zF_bar <- lapply(cov_components, function(x) x$zF_bar)
-    gamma_hat <- lapply(cov_components, function(x) x$gamma_hat)
-    Fy_bar <- lapply(cov_components, function(x) x$Fy_bar)
-
-    # Function to compute G matrices for a specific regressor and time point
-    compute_G_matrix <- function(k, F_hat_k, gamma_hat_k, Lambda_hat_k, Fy_bar_k, t) {
-      K_k <- length(Lambda_hat_k)
-      G_hat <- matrix(0, K_k, K_k)
-
-      for (l in 1:K_k) {
-        for (m in 1:K_k) {
-          if (l != m) {
-            G_hat[l, m] <- (F_hat_k[t, m] * mean(gamma_hat_k[l, ] * (Y[t, ] - Y_bar)) - Fy_bar_k[m, l] +
-              F_hat_k[t, l] * mean(gamma_hat_k[m, ] * (Y[t, ] - Y_bar)) - Fy_bar_k[l, m]) /
-              (Lambda_hat_k[m] - Lambda_hat_k[l])
-          }
-        }
-      }
-      return(G_hat)
-    }
-
-    # Compute Omega for each regressor
+    # Diagonal of the Bartlett HAC covariance for regressor j.
+    # The influence function is split into a part spanned by Psi_j(s) and a
+    # rank-one correction:
+    #   xi_jt(r,s) = sum_a Psi_j(s,a) R[t,a,r] + P[t,r] E[t,s],
+    #   R[t,a,r] = u_t(r) ([Q^-1]_j z_t)_a
+    #              - sum_k ([Q^-1]_j A_kt)_a h_kt' B_k(r)   (LS part + generated regressors)
+    #   P[t,r]   = h_jt' B_j(r),  E[t,s] = eps_jt(s)        (estimated loadings)
+    # bartlett_lrv_diag() then evaluates the estimator in closed form.
     compute_omega <- function(j) {
-      Omega_j <- matrix(0, Y_gridlength, ncol(X_functional[[functional_vars[j]]]))
-      Qinv_subset <- get_subset(j, K)
-      Q_hat_inv_sub <- Q_hat_inv[Qinv_subset, ]
+      K_j <- unname(K[j])
+      rows_j <- get_subset(j, K)
+      Q_hat_inv_sub <- Q_hat_inv[rows_j, , drop = FALSE]             # K_j x M
+      QZ <- z_hat %*% t(Q_hat_inv_sub)                               # T x K_j, row t = ([Q^-1]_j z_t)'
+      QA <- lapply(seq_len(J_fun), function(k) {
+        A[[k]] %*% t(Q_hat_inv_sub)                                  # T x K_j, row t = ([Q^-1]_j A_kt)'
+      })
 
-      for (t in 1:T) {
-        # Compute A1
-        A1_t <- t(Q_hat_inv_sub %*% t(z_hat[t, , drop = FALSE]) %*% u_hat[t, , drop = FALSE]) %*%
-          t(Psi_hat[[j]])
-
-        # Compute A2
-        temp_A2_t <- matrix(0, nrow(z_bar), Y_gridlength)
-        for (k in seq_along(functional_vars)) {
-          G_hat_k <- compute_G_matrix(
-            k, F_hat[[k]], gamma_hat[[k]],
-            Lambda_hat[[k]], Fy_bar[[k]], t
-          )
-          Bhatk_subset <- get_subset(k, K)
-          temp_A2_t <- temp_A2_t +
-            (z_bar %*% F_hat[[k]][t, , drop = FALSE] - zF_bar[[k]] %*% G_hat_k) %*%
-            B_hat[Bhatk_subset, ]
-
-          if (k == j) {
-            G_hat_j <- G_hat_k
-          }
+      R <- array(0, dim = c(T, K_j, Y_gridlength))
+      for (a in seq_len(K_j)) {
+        R_a <- QZ[, a] * u_hat                                       # LS part
+        for (k in seq_len(J_fun)) {
+          R_a <- R_a - QA[[k]][, a] * HB[[k]]                        # generated regressors
         }
-        A2_t <- Psi_hat[[j]] %*% Q_hat_inv_sub %*% temp_A2_t
-
-        # Compute A3
-        Bhatj_subset <- get_subset(j, K)
-        A3_t <- Psi_hat[[j]] %*% G_hat_j %*% B_hat[Bhatj_subset, ]
-
-        # Compute A4
-        A4_t <- t(epsilon_hat[[j]][t, , drop = FALSE]) %*%
-          t((gamma_hat[[j]] %*% t(Y[t, , drop = FALSE] - Y_bar) / Y_gridlength) /
-            Lambda_hat[[j]]) %*% B_hat[Bhatj_subset, ]
-
-        # Combine all components
-        omega_t <- t(A1_t) + A2_t + A3_t + A4_t
-        Omega_j <- Omega_j + (t(omega_t^2) / T)
+        R[, a, ] <- R_a
       }
-      return(Omega_j)
+
+      bartlett_lrv_diag(R = R, Psi = Psi_hat[[j]],
+                        P = HB[[j]], E = epsilon_hat[[j]], L = L_T)
     }
 
     # Compute Omega for all regressors
     Omega <- lapply(seq_along(functional_vars), compute_omega)
     names(Omega) <- functional_vars
 
-    # Compute t-values for each regressor
-    t_values <- mapply(function(beta_j, omega_j) {
+    # Compute z-statistics for each regressor
+    # (asymptotically N(0,1) under H0: beta_j(r,s) = 0 by Theorem 4.3)
+    z_values <- mapply(function(beta_j, omega_j) {
       sqrt(T) * beta_j / sqrt(omega_j)
     }, beta_j = beta_hat, omega_j = Omega, SIMPLIFY = FALSE)
-    names(t_values) <- functional_vars
+    names(z_values) <- functional_vars
 
     # Compute confidence bands for each regressor
     confidence_bands <- mapply(function(beta_j, omega_j) {
-      z_value <- qnorm(1 - ((1 - conf.level) / 2))
-      std_error <- sqrt(omega_j / T)
+      z_crit <- qnorm(1 - ((1 - conf.level)/2))
+      std_error <- sqrt(omega_j/T)
       list(
-        lower = beta_j - z_value * std_error,
-        upper = beta_j + z_value * std_error
+        lower = beta_j - z_crit * std_error,
+        upper = beta_j + z_crit * std_error
       )
     }, beta_j = beta_hat, omega_j = Omega, SIMPLIFY = FALSE)
     names(confidence_bands) <- functional_vars
@@ -558,9 +521,10 @@ flm <- function(formula, data, K, conf.level = 0.95, inference = TRUE) {
     # Return inference results
     list(
       covariance = Omega,
-      t_values = t_values,
+      z_values = z_values,
       conf_bands = confidence_bands,
-      conf_level = conf.level
+      conf_level = conf.level,
+      hac_lag = L_T
     )
   } else {
     # Return NULL if inference is FALSE

@@ -2,7 +2,7 @@
 #'
 #' @description
 #' Creates visualizations of functional linear model components including coefficient surfaces,
-#' t-values, p-values, and R-squared goodness-of-fit measure.
+#' z-statistics, p-values, and R-squared goodness-of-fit measure.
 #'
 #' @param x An object of class "summary.flm", typically the result of a call to \code{\link{summary.flm}}.
 #' @param predictor Character string specifying which predictor to visualize. Use "intercept" for the
@@ -10,7 +10,7 @@
 #' @param which Character string specifying the type of plot to create. Options are:
 #'        \itemize{
 #'          \item{\code{"beta"}}{Coefficient surface (default)}
-#'          \item{\code{"t"}}{t-values surface}
+#'          \item{\code{"z"}}{z-statistics surface}
 #'          \item{\code{"p"}}{p-values surface with significance contours}
 #'          \item{\code{"beta_3D"}}{3D visualization of coefficient surface (requires plotly)}
 #'          \item{\code{"R2"}}{Functional R-squared across the response grid}
@@ -33,12 +33,13 @@
 #'       Creates an interactive 3D surface plot of the coefficient (requires plotly package).
 #'       Only available for functional predictors.
 #'     }
-#'     \item{\strong{t-value plots} (\code{which = "t"})}{
-#'       Visualizes the pointwise t-statistic values across the grid of the coefficient surface.
+#'     \item{\strong{z-statistic plots} (\code{which = "z"})}{
+#'       Visualizes the pointwise z-statistics across the grid of the coefficient surface.
 #'       Only available for functional predictors.
 #'     }
 #'     \item{\strong{p-value plots} (\code{which = "p"})}{
-#'       Displays pointwise p-values with contour lines at significance levels 0.01, 0.05, and 0.1.
+#'       Displays pointwise two-sided p-values, based on the standard normal limiting distribution of the
+#'       z-statistics, with contour lines at significance levels 0.01, 0.05, and 0.1.
 #'       Only available for functional predictors.
 #'     }
 #'     \item{\strong{R-squared plot} (\code{which = "R2"})}{
@@ -88,7 +89,7 @@
 #' plot(model_summary, predictor = "X", which = "beta_3D")
 #'
 #' # Plot statistical significance
-#' plot(model_summary, predictor = "X", which = "t") # t-values
+#' plot(model_summary, predictor = "X", which = "z") # z-statistics
 #' plot(model_summary, predictor = "X", which = "p") # p-values
 #'
 #' # Plot coefficient function for a scalar predictor
@@ -108,11 +109,11 @@
 #' @importFrom fields image.plot imageplot.setup
 #' @importFrom scales alpha
 #' @importFrom graphics abline contour image legend matplot par
-#' @importFrom stats pt
+#' @importFrom stats pnorm
 #' @importFrom grDevices colorRampPalette
 #' @export
 plot.summary.flm <- function(x, predictor = NULL,
-                             which = c("beta", "t", "p", "beta_3D", "R2"),
+                             which = c("beta", "z", "p", "beta_3D", "R2"),
                              conf.region = FALSE, ...) {
   # Input validation
   which <- match.arg(which)
@@ -383,9 +384,9 @@ plot.summary.flm <- function(x, predictor = NULL,
         main = expression(paste("Estimated ", beta(r, s)))
       )
     }
-  } else if (which == "t") {
-    z <- x$inference$t_values[[predictor]][oY, oX, drop = FALSE]
-    title <- expression(t - values)
+  } else if (which == "z") {
+    z <- x$inference$z_values[[predictor]][oY, oX, drop = FALSE]
+    title <- "z-statistics"
     zlim <- max(abs(z), na.rm = TRUE) * c(-1, 1)
     cols <- colorRampPalette(c("blue", "white", "red"))(100)
 
@@ -397,8 +398,9 @@ plot.summary.flm <- function(x, predictor = NULL,
       main = title
     )
   } else if (which == "p") {
-    t_vals <- x$inference$t_values[[predictor]][oY, oX, drop = FALSE]
-    z <- 2 * (1 - pt(abs(t_vals), df = x$stats$effective_df))
+    # Pointwise two-sided p-values from the standard normal limit (Theorem 4.3)
+    z_vals <- x$inference$z_values[[predictor]][oY, oX, drop = FALSE]
+    z <- 2 * pnorm(-abs(z_vals))
     title <- expression(p - values)
 
     # Set up plot parameters with extra margin on top for the legend

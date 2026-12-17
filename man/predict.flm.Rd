@@ -10,7 +10,10 @@
 \item{object}{An object of class "flm", typically the result of a call to \code{\link{flm}}.}
 
 \item{newdata}{A list containing the predictors for which to generate predictions. Must contain
-all predictors used in the original model with the same format and grid dimensions.}
+all predictors used in the original model with the same format and grid dimensions.
+As in \code{\link{flm}}, scalar predictors can be supplied as vectors, single-column matrices, or
+lists of the form \code{list(type = "scalar", data = w)}, and functional predictors as matrices or
+lists of the form \code{list(type = "functional", data = X)}.}
 
 \item{...}{Additional arguments passed to model prediction functions.}
 }

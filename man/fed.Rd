@@ -4,7 +4,7 @@
 \alias{fed}
 \title{Eigenvalue difference estimator to determine the number of factors in functional factor regressions}
 \usage{
-fed(formula, data, gamma = 1, plot = FALSE)
+fed(formula, data, gamma = 1, plot = TRUE, ...)
 }
 \arguments{
 \item{formula}{An object of class \code{\link[stats]{formula}} specifying the model. Uses the same
@@ -18,7 +18,9 @@ either a functional or a scalar variable, following the same format as in \code{
 Default is 1.}
 
 \item{plot}{Logical indicating whether to plot the eigenvalue difference function for visual inspection.
-Default is FALSE.}
+Default is TRUE.}
+
+\item{...}{Currently not used.}
 }
 \value{
 A list with components:
@@ -32,8 +34,13 @@ regression model using an eigenvalue difference (ED) approach.
 \details{
 The ED estimator for functional factor regressions as introduced by Otto & Winter (2025) determines the number of factors by
 finding the largest distance between two subsequent transformed eigenvalues of the integral operator \deqn{D}, which is the
-product of the cross-covariance operator between the regressor and the regressand with its adjoint. Consult the original paper
-for details about the method.
+product of the cross-covariance operator between the regressor and the regressand with its adjoint.
+
+The eigenvalues \eqn{\lambda_l} are transformed by
+\deqn{g(l) = \frac{2}{\pi} \arctan\left(\gamma \frac{T}{\log(T)} \frac{\lambda_l}{\sigma_X^2 \sigma_Y^2}\right), \quad l \geq 1, \qquad g(0) = 1,}
+where \eqn{T} is the number of observations and \eqn{\sigma_X^2} and \eqn{\sigma_Y^2} are the variances of the regressor and the
+response averaged over their grids. The estimated number of factors is the \eqn{k \geq 0} that maximizes \eqn{g(k) - g(k+1)}. An estimate
+of zero indicates that the regressor contains no predictive factor. Consult the original paper for details about the method.
 }
 \examples{
 \dontrun{
@@ -57,41 +64,15 @@ fourier.basis <- function(evalgrid, nbasis) {
 }
 
 # Function to generate random bivariate beta coefficients
-rand.biv.beta <- function(Y.grid, X.grid, K, smoothness_penalty = 1, seed) {
-  Y.basis <- matrix(NA, length(Y.grid), K)
-  X.basis <- matrix(NA, length(X.grid), K)
-  for (k in 1:K) {
-    if (k == 1) {
-      Y.basis[, k] <- rep(1, length(Y.grid))
-      X.basis[, k] <- rep(1, length(X.grid))
-    } else {
-      if (k \%\% 2 == 0) {
-        Y.basis[, k] <- sqrt(2) * sin(2 * (k / 2) * pi * Y.grid)
-        X.basis[, k] <- sqrt(2) * sin(2 * (k / 2) * pi * X.grid)
-      } else {
-        Y.basis[, k] <- sqrt(2) * cos(2 * floor(k / 2) * pi * Y.grid)
-        X.basis[, k] <- sqrt(2) * cos(2 * floor(k / 2) * pi * X.grid)
-      }
-    }
-  }
-
+rand.biv.beta <- function(Y.grid, X.grid, K, sv = rep(1, K), seed){
+  if (length(sv) != K || any(sv <= 0)) stop("'sv' must hold K positive singular values")
+  Y.basis <- fourier.basis(Y.grid, K)
+  X.basis <- fourier.basis(X.grid, K)
   set.seed(seed)
-
-  weights <- exp(-seq(0, 2, length.out = K))
-
-  # Create coefficient matrix with rank K
-  A <- matrix(rnorm(K * K), K, K)
-
-  # Ensure coefficient matrix has exactly rank K through SVD
+  A   <- matrix(rnorm(K * K), K, K)                  # random orthogonal rotations
   svd_A <- svd(A)
-  A_rank_K <- svd_A$u \%*\% diag(weights) \%*\% t(svd_A$v)
-
-  # Apply smoothness penalty
-  A_smooth <- A_rank_K * smoothness_penalty
-
-  biv.func <- Y.basis \%*\% A_smooth \%*\% t(X.basis)
-
-  return(biv.func)
+  A_K <- svd_A$u \%*\% diag(sv, K) \%*\% t(svd_A$v)      # singular values = sv exactly
+  Y.basis \%*\% A_K \%*\% t(X.basis)
 }
 
 # Set up simulation parameters
@@ -128,12 +109,12 @@ u <- matrix(rnorm(n = T * 2 * K, 0, 1), T, 2 * K)
 u.func <- u \%*\% t(fourier.basis(Y.grid, 2 * K))
 
 # Generate response
-Y <- intercept + (X \%*\% beta / X.gridlength) + u.func
+Y <- intercept + (X \%*\% t(beta) / X.gridlength) + u.func
 
 
 # Estimate number of factors
 data <- list(Y = Y, X = X)
-ED_result <- fed(Y ~ X, data, gamma = 1)
+ED_result <- fed(Y ~ X, data, gamma = 10)
 print(ED_result$K) # correct would be K=3
 }
 
