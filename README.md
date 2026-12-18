@@ -3,7 +3,6 @@
 
 <!-- badges: start -->
 [![Lifecycle: experimental](https://img.shields.io/badge/lifecycle-experimental-orange.svg)](https://lifecycle.r-lib.org/articles/stages.html#experimental)
-[![CRAN status](https://www.r-pkg.org/badges/version/ffr)](https://CRAN.R-project.org/package=ffr)
 [![R-CMD-check](https://github.com/luiswn/ffr/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/luiswn/ffr/actions)
 <!-- badges: end -->
 
@@ -32,7 +31,7 @@ devtools::install_github("luiswn/ffr")
 
 ## Example
 
-This is a minimal example to demonstrate the core functionalities of the `ffr` package. The code example does not coincide with the application in the paper.
+This is a minimal example to demonstrate the core functionalities of the `ffr` package. Code to replicate all tables and figures from the original paper can be found in the [replication folder](replication/).
 
 ### Data Preparation
 

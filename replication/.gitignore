@@ -1,0 +1,9 @@
+# Downloaded data and generated results
+DE.csv
+NP.csv
+PJM.csv
+Application_results/
+Forecast_results/
+FFR_sim_results/
+ED_sim_results/
+sim_results2/
