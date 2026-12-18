@@ -12,6 +12,7 @@
 #    <regressor>_beta_plot.pdf     coefficient heatmaps       (P_{t-1}, L_t, G_t)
 #    <regressor>_p_plot.pdf        pointwise p-values         (P_{t-1}, L_t, G_t)
 #    Func_Nature_of_Elec_Data.pdf  sample curves              (Online Appendix)
+#    Func_Nature_of_Elec_Data_3D.pdf   the same sample curves as perspective plots
 #    <regressor>_confregion_plot.pdf   coefficients with 95% confidence regions
 #                                  for all nine regressors    (Online Appendix)
 #    <group>_p_plots_appendix.pdf  p-values for all nine regressors
@@ -120,11 +121,59 @@ sample_curves <- function(x, main, ylab) {
   matplot(t(x[101:200, ]), type = "l", lty = 1, col = rgb(0, 0, 0, 0.4),
           main = main, font.main = 1, xlab = "hour of the day", ylab = ylab)
 }
-save_pdf("Func_Nature_of_Elec_Data.pdf", 7, 6, {
-  layout(matrix(c(1, 1, 2, 3), 2, byrow = TRUE))
+save_pdf("Func_Nature_of_Elec_Data.pdf", 12, 4, {
+  par(mfrow = c(1, 3))
   sample_curves(curves$price, "Electricity spot price", "[EUR/MWh]")
   sample_curves(curves$load, "Electricity load", "[GW]")
   sample_curves(curves$windgen, "Wind and solar generation", "[GW]")
+})
+
+# --- Online Appendix: the same 100 days as perspective plots
+persp_curves <- function(x, main, zlab) {
+  days  <- day[workday][101:200]
+  z     <- t(x[101:200, ])                       # hour x day
+  hours <- 1:24
+  idx   <- seq_along(days)
+  # Facet colours by the mean height of their four corners
+  n   <- ncol(z)
+  zf  <- (z[-1, -1] + z[-1, -n] + z[-24, -1] + z[-24, -n]) / 4
+  col <- hcl.colors(100, "YlOrRd", rev = TRUE)[cut(zf, 100)]
+  pm  <- persp(hours, idx, z, theta = -35, phi = 25, expand = 0.6, col = col,
+               border = rgb(0, 0, 0, 0.15), lwd = 0.3, axes = FALSE, box = TRUE)
+  title(main, font.main = 1, line = 0)
+
+  # Axes: tick marks and labels drawn into the 3D box; the axis title runs
+  # parallel to the axis, beyond the labels
+  axis_3d <- function(x, y, z, labels, tick, title) {
+    at <- function(f) trans3d(x + f * tick[1], y + f * tick[2], z + f * tick[3], pm)
+    p0 <- at(0); p1 <- at(1); p2 <- at(3)
+    segments(p0$x, p0$y, p1$x, p1$y)
+    text(p2$x, p2$y, labels, cex = 0.7)
+    if (is.null(title)) return(invisible())
+    n  <- length(p0$x)
+    u  <- c(p1$x[1] - p0$x[1], p1$y[1] - p0$y[1]); u <- u / sqrt(sum(u^2))
+    d  <- max(abs(u[1]) * strwidth(labels, cex = 0.7), abs(u[2]) * strheight("0", cex = 0.7)) / 2 +
+          1.5 * strheight("0", cex = 0.8) / max(abs(u[2]), 0.3)
+    dx <- diff(grconvertX(p0$x[c(1, n)], to = "inches"))
+    dy <- diff(grconvertY(p0$y[c(1, n)], to = "inches"))
+    srt <- atan2(dy, dx) * 180 / pi
+    if (abs(srt) > 90) srt <- srt - sign(srt) * 180
+    text(mean(range(p2$x)) + d * u[1], mean(range(p2$y)) + d * u[2], title, cex = 0.8, srt = srt)
+  }
+  zr <- range(z); zt <- pretty(zr); zt <- zt[zt >= zr[1] & zt <= zr[2]]
+  dt <- which(!duplicated(format(days, "%Y-%m")))[-1]    # first working day of each month
+  month <- paste(month.abb[as.POSIXlt(days[dt])$mon + 1], format(days[dt], "%Y"))
+  axis_3d(c(1, 6, 12, 18, 24), 1, zr[1], c(1, 6, 12, 18, 24), c(0, -3, 0), "hour of the day")
+  axis_3d(1, c(1, dt, 100), zr[1], c("", month, ""), c(-1.5, 0, 0), "observation date")
+  axis_3d(1, 100, zt, zt, c(-1, 0, 0), NULL)
+  pt <- trans3d(1, 100, zr[2] + 0.15 * diff(zr), pm)
+  text(pt$x, pt$y, zlab, cex = 0.8)
+}
+save_pdf("Func_Nature_of_Elec_Data_3D.pdf", 12, 4.5, {
+  par(mfrow = c(1, 3), mar = c(2, 3, 2, 1), xpd = NA)
+  persp_curves(curves$price, "Electricity spot price", "[EUR/MWh]")
+  persp_curves(curves$load, "Electricity load", "[GW]")
+  persp_curves(curves$windgen, "Wind and solar generation", "[GW]")
 })
 
 # --- Online Appendix: coefficients with 95% confidence regions
