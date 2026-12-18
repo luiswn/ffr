@@ -329,35 +329,39 @@ for (dgp in dgps) {
 ## ---------------------------------------------------------------------------
 ## 8. LaTeX table (beta_1: grid average of the absolute pointwise bias)
 ## ---------------------------------------------------------------------------
-fmt  <- function(x, d = 3) sub("^(-?)0\\.", "\\1.", sprintf(paste0("%.", d, "f"), x))
+fmt  <- function(x, d = 3) sprintf(paste0("%.", d, "f"), x)
 abs_mean <- function(x) mean(abs(x))
 row_tex <- function(label, nm, f = abs_mean, d = 3) {
   v <- unlist(lapply(dgps, function(dgp)
     sapply(seq_along(T.vec), function(i) f(final[[dgp]][[nm]][,,i]))))
-  paste0("\t\t", label, " & ", paste(fmt(v, d), collapse = " & "), " \\\\")
+  paste0("        ", label, " & ", paste(fmt(v, d), collapse = " & "), " \\\\")
 }
 
+nT  <- length(T.vec)
+nc  <- 2 * nT + 1                                  # label column + T values of both DGPs
 tex <- c(
-  "\\begin{table}[!t]\\centering",
-  paste0("\t\\caption{Average absolute bias of the estimators for $\\beta_1(r,s)$ with a ",
-         "dominant non-predictive remainder ($M=", M, "$, $\\sigma_\\varepsilon^2=",
-         sigma2_eps, "$).}"),
-  "\t\\begin{tabular}{@{}lcccc|cccc@{}}",
-  "\t\t\\toprule",
-  "\t\t& \\multicolumn{4}{c}{DGP 1: Homoskedastic} & \\multicolumn{4}{c}{DGP 2: Heteroskedastic} \\\\",
-  "\t\t\\cmidrule(r){2-5} \\cmidrule(l){6-9}",
-  paste0("\t\t$T$ & ", paste(rep(T.vec, 2), collapse = " & "), " \\\\"),
-  "\t\t\\midrule",
-  "\t\t\\multicolumn{9}{@{}l@{}}{\\textit{Bias}} \\\\",
-  row_tex("FFR",             "bias_result_ffr1"),
-  row_tex("PCA ($L=3$)",     "bias_result_pca3_1"),
-  row_tex("PCA (CPV 95\\%)", "bias_result_cpv1"),
-  "\t\t\\midrule",
-  "\t\t\\multicolumn{9}{@{}l@{}}{\\textit{Selected number of components}} \\\\",
-  row_tex("CPV 95\\%",       "L_cpv1", f = function(x) x, d = 1),
-  "\t\t\\bottomrule",
-  "\t\\end{tabular}",
-  "\t\\label{table:simu.pca}",
+  "\\begin{table}[htbp]",
+  "    \\centering",
+  "    \\small",
+  "    \\setlength{\\tabcolsep}{3pt}",
+  "    \\caption{Average absolute bias of the estimators for $\\beta_1(r,s)$ with a dominant non-predictive remainder.}",
+  "    \\label{ta:fpca.comparison}",
+  sprintf("    \\begin{tabular*}{\\textwidth}{@{\\extracolsep{\\fill}}l*{%d}{c}@{}}", 2 * nT),
+  "        \\toprule",
+  sprintf("        & \\multicolumn{%d}{c}{DGP 1: Homoskedastic} & \\multicolumn{%d}{c}{DGP 2: Heteroskedastic} \\\\",
+          nT, nT),
+  sprintf("        \\cmidrule(lr){2-%d} \\cmidrule(l){%d-%d}", nT + 1, nT + 2, nc),
+  paste0("        $T$ & ", paste(rep(T.vec, 2), collapse = " & "), " \\\\"),
+  "        \\midrule",
+  sprintf("        \\multicolumn{%d}{@{}l@{}}{\\textit{Bias}} \\\\", nc),
+  row_tex("FFR",       "bias_result_ffr1"),
+  row_tex("FPCA($L$)", "bias_result_pca3_1"),
+  row_tex("FPCA(CPV)", "bias_result_cpv1"),
+  "        \\midrule",
+  sprintf("        \\multicolumn{%d}{@{}l@{}}{\\textit{Selected number of components}} \\\\", nc),
+  row_tex("CPV 95\\%", "L_cpv1", f = function(x) x, d = 1),
+  "        \\bottomrule",
+  "    \\end{tabular*}",
   "\\end{table}")
 writeLines(tex, file.path(out_dir, "table_simu_pca.tex"))
 cat("\n", tex, sep = "\n")
